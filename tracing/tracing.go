@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 	otrace "go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 var (
@@ -35,6 +36,13 @@ type TracingOpts struct {
 
 func InitTracer(conf TracingOpts, version string) (*trace.TracerProvider, error) {
 	name = conf.ServiceName
+	if conf.Endpoint == "" && os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" &&
+		os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") == "" {
+		provider := noop.NewTracerProvider()
+		otel.SetTracerProvider(provider)
+		TracerProvider = provider
+		return trace.NewTracerProvider(trace.WithSampler(trace.NeverSample())), nil
+	}
 	var exporter trace.SpanExporter
 	var err error
 	if conf.Endpoint == "stdout" {
@@ -45,8 +53,6 @@ func InitTracer(conf TracingOpts, version string) (*trace.TracerProvider, error)
 			otlptracehttp.WithEndpointURL(conf.Endpoint),
 		)
 	} else {
-		// Without explicit options, the exporter uses the standard OTEL_EXPORTER_OTLP_*
-		// environment variables (including OTEL_EXPORTER_OTLP[_TRACES]_ENDPOINT).
 		exporter, err = otlptracehttp.New(context.Background())
 	}
 	if err != nil {
