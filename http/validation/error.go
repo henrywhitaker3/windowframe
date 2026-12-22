@@ -1,6 +1,11 @@
 package validation
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/henrywhitaker3/windowframe/v2/http/httperrors"
+)
 
 type ValidationError struct {
 	errors map[string]string
@@ -18,7 +23,11 @@ func (v *ValidationError) With(field string, message string) *ValidationError {
 }
 
 func (v *ValidationError) Error() string {
-	return "not implemented yet"
+	data, err := json.Marshal(v)
+	if err != nil {
+		return httperrors.ErrValidation.Error()
+	}
+	return fmt.Sprintf("%v: %s", httperrors.ErrValidation, string(data))
 }
 
 func (v ValidationError) MarshalJSON() ([]byte, error) {
