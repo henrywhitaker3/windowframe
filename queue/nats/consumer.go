@@ -60,9 +60,9 @@ type ConsumerOpts struct {
 func (c ConsumerOpts) withDefaults() ConsumerOpts {
 	if len(c.Backoff) == 0 {
 		c.Backoff = []time.Duration{
-			time.Millisecond * 500,
-			time.Second,
-			time.Second * 3,
+			time.Minute + (time.Second * 10),
+			time.Minute + (time.Second * 15),
+			time.Minute + (time.Second * 20),
 		}
 	}
 	if c.MaxDelivery == 0 {

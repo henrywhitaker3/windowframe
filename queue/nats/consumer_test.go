@@ -193,3 +193,63 @@ func TestProcessedLogNackReleasesClaim(t *testing.T) {
 	require.False(t, retry.termed)
 	require.Len(t, out, 1, "a released claim should allow reprocessing")
 }
+
+func TestSlowJobIsNotProcessedTwiceWithoutProcessLog(t *testing.T) {
+	natsURL, stopNats := test.Nats(t)
+	t.Cleanup(stopNats)
+
+	test.NatsStream(t, natsURL, jetstream.StreamConfig{
+		Name:      "duplicates",
+		Subjects:  []string{"duplicates.>"},
+		Retention: jetstream.WorkQueuePolicy,
+	})
+
+	driver, err := NewConsumer(ConsumerOpts{
+		URL:               natsURL,
+		StreamName:        "duplicates",
+		ProcessLogEnabled: new(false),
+	})
+	require.NoError(t, err)
+
+	producer, err := NewProducer(ProducerOpts{URL: natsURL})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = producer.Close(context.Background()) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	consumer := queue.NewConsumer(queue.ConsumerOpts{
+		Consumer:          driver,
+		Concurrency:       2,
+		HeartbeatInterval: 10 * time.Second,
+	})
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	consumer.RegisterHandler("demo", func(ctx context.Context, payload []byte) error {
+		started <- string(payload)
+		<-release
+		return nil
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- consumer.Consume(ctx) }()
+	t.Cleanup(func() {
+		close(release)
+		cancel()
+		<-done
+	})
+
+	job := queue.NewJob("same-job", "demo", []byte("same-job"), queue.OnQueue("duplicates"))
+	require.NoError(t, queue.NewProducer(queue.ProducerOpts{Producer: producer}).Push(ctx, job))
+
+	select {
+	case payload := <-started:
+		require.Equal(t, "same-job", payload)
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not start")
+	}
+
+	select {
+	case <-started:
+		t.Fatal("job started again before the first attempt completed")
+	case <-time.After(3 * time.Second):
+	}
+}
